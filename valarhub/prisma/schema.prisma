@@ -1,0 +1,216 @@
+// ValarHub Turf — data model
+// Single venue, single shared ground (Cricket + Football share the same pitch),
+// designed so a booking for one sport blocks the ground for the other.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Venue {
+  id          String   @id @default(cuid())
+  name        String
+  city        String
+  state       String
+  country     String
+  phone       String?
+  whatsapp    String?
+  mapsUrl     String?
+  openHour    Int      @default(6) // 06:00
+  closeHour   Int      @default(21) // last slot 20:00-21:00
+  currency    String   @default("INR")
+  createdAt   DateTime @default(now())
+  grounds     Ground[]
+}
+
+model Ground {
+  id        String    @id @default(cuid())
+  venueId   String
+  venue     Venue     @relation(fields: [venueId], references: [id])
+  name      String
+  // Sports this ground supports (CSV of Sport values). A booking for any of them
+  // blocks the whole ground. SQLite has no native scalar-list type, so we store CSV.
+  sportsCsv String    @default("CRICKET,FOOTBALL")
+  bookings  Booking[]
+  holds     SlotHold[]
+  createdAt DateTime  @default(now())
+}
+
+enum Sport {
+  CRICKET
+  FOOTBALL
+}
+
+enum DayType {
+  WEEKDAY
+  WEEKEND
+  ALL
+}
+
+enum PaymentMode {
+  FULL // full payment online required
+  ADVANCE_PERCENT // pay a % now, balance at venue
+  ADVANCE_FIXED // pay a fixed advance now, balance at venue
+  PAY_AT_VENUE // no online payment; owner/walk-in only
+}
+
+model PricingRule {
+  id           String      @id @default(cuid())
+  sport        Sport
+  dayType      DayType     @default(ALL)
+  startHour    Int // inclusive, e.g. 6
+  endHour      Int // exclusive, e.g. 18
+  price        Int // per 1-hour slot, in INR
+  paymentMode  PaymentMode @default(FULL)
+  advanceValue Int         @default(0) // percent (0-100) or fixed amount depending on mode
+  label        String? // e.g. "Off-peak", "Peak"
+  active       Boolean     @default(true)
+  createdAt    DateTime    @default(now())
+}
+
+enum BookingStatus {
+  HELD
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+  BLOCKED // maintenance / private use
+}
+
+enum PaymentStatus {
+  PENDING
+  PARTIALLY_PAID
+  PAID
+  BALANCE_DUE
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+enum BookingSource {
+  ONLINE
+  WALK_IN
+  PHONE
+  OWNER_BLOCK
+}
+
+model Customer {
+  id        String    @id @default(cuid())
+  phone     String    @unique
+  name      String?
+  createdAt DateTime  @default(now())
+  bookings  Booking[]
+}
+
+model Booking {
+  id            String        @id @default(cuid())
+  reference     String        @unique
+  groundId      String
+  ground        Ground        @relation(fields: [groundId], references: [id])
+  customerId    String?
+  customer      Customer?     @relation(fields: [customerId], references: [id])
+  sport         Sport?
+  // Slot: a date (yyyy-mm-dd) + start hour (integer). All slots are 1 hour.
+  date          String
+  startHour     Int
+  endHour       Int
+  status        BookingStatus @default(CONFIRMED)
+  source        BookingSource @default(ONLINE)
+  paymentStatus PaymentStatus @default(PENDING)
+  amount        Int           @default(0) // total price
+  amountPaid    Int           @default(0)
+  paymentMode   PaymentMode   @default(FULL)
+  notes         String?
+  checkedInAt   DateTime?
+  // Slot occupancy key, set only while the booking holds the slot
+  // (`"{date}#{startHour}"`). Cleared to null on cancellation so the slot frees
+  // up. SQLite allows multiple NULLs in a unique index, preserving history while
+  // guaranteeing one active booking per ground+slot.
+  activeSlotKey String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  payments      Payment[]
+  refunds       Refund[]
+
+  @@unique([groundId, activeSlotKey])
+  @@index([groundId, date])
+}
+
+model SlotHold {
+  id        String   @id @default(cuid())
+  groundId  String
+  ground    Ground   @relation(fields: [groundId], references: [id])
+  date      String
+  startHour Int
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@unique([groundId, date, startHour])
+  @@index([expiresAt])
+}
+
+enum PaymentMethod {
+  ONLINE
+  CASH
+  UPI
+}
+
+model Payment {
+  id         String        @id @default(cuid())
+  bookingId  String
+  booking    Booking       @relation(fields: [bookingId], references: [id])
+  method     PaymentMethod @default(ONLINE)
+  amount     Int
+  status     PaymentStatus @default(PENDING)
+  gateway    String? // e.g. "mock", "razorpay"
+  gatewayRef String? // order/payment id from gateway
+  createdAt  DateTime      @default(now())
+}
+
+model Refund {
+  id         String   @id @default(cuid())
+  bookingId  String
+  booking    Booking  @relation(fields: [bookingId], references: [id])
+  amount     Int
+  reason     String?
+  gatewayRef String?
+  createdAt  DateTime @default(now())
+}
+
+enum StaffRole {
+  OWNER
+  STAFF
+}
+
+model StaffUser {
+  id        String    @id @default(cuid())
+  name      String
+  username  String    @unique
+  // Demo-grade credential (sha256). Replace with a real auth provider in production.
+  passHash  String
+  role      StaffRole @default(STAFF)
+  active    Boolean   @default(true)
+  createdAt DateTime  @default(now())
+}
+
+model AuditEvent {
+  id        String   @id @default(cuid())
+  actor     String // username or "system" or "customer"
+  action    String
+  detail    String?
+  createdAt DateTime @default(now())
+}
+
+model NotificationLog {
+  id        String   @id @default(cuid())
+  channel   String // whatsapp | sms | email
+  toAddr    String
+  template  String
+  body      String
+  createdAt DateTime @default(now())
+}
