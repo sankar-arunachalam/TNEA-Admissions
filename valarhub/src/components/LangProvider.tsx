@@ -15,7 +15,9 @@ export function LangProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLangState] = useState<Lang>("en");
 
   useEffect(() => {
+    // Hydrate the saved language preference from localStorage (client-only).
     const saved = (typeof window !== "undefined" && localStorage.getItem("vh_lang")) as Lang | null;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (saved === "en" || saved === "ta") setLangState(saved);
   }, []);
 

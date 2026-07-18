@@ -65,6 +65,8 @@ function BookInner() {
   }, [date, sport]);
 
   useEffect(() => {
+    // Data fetch on mount / when sport/date change.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (step === "select") loadSlots();
   }, [loadSlots, step]);
 

@@ -40,8 +40,10 @@ export default function BookingPage({ params }: { params: Promise<{ ref: string 
     setLoading(false);
   }
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
-  }, [ref]); // eslint-disable-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ref]);
 
   async function cancel() {
     if (!booking?.customerPhone) return;
